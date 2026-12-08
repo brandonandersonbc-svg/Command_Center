@@ -87,9 +87,9 @@ const MODULES = [
     icon: GraduationCap,
     color: "#2563EB",
     stats: [
-      { label: "Current Course", value: "D686" },
-      { label: "Progress", value: "50%" },
-      { label: "Degree", value: "CS" },
+      { label: "Progress", value: "44.8%" },
+      { label: "Credits", value: "52/116" },
+      { label: "Active", value: "4 courses" },
     ],
   },
   {

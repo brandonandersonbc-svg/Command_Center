@@ -7,10 +7,14 @@ const CREATE_TABLES = [
     "title" TEXT NOT NULL,
     "content" TEXT,
     "category" TEXT,
+    "tags" TEXT,
     "isPinned" INTEGER DEFAULT 0,
+    "color" TEXT,
     "createdAt" TEXT NOT NULL,
     "updatedAt" TEXT
   )`,
+  `CREATE INDEX IF NOT EXISTS "Note_category_idx" ON "Note"("category")`,
+  `CREATE INDEX IF NOT EXISTS "Note_isPinned_idx" ON "Note"("isPinned")`,
   `CREATE TABLE IF NOT EXISTS "Task" (
     "id" TEXT PRIMARY KEY,
     "title" TEXT NOT NULL,
@@ -172,18 +176,20 @@ const CREATE_TABLES = [
     "date" TEXT NOT NULL,
     "createdAt" TEXT NOT NULL
   )`,
-  `CREATE TABLE IF NOT EXISTS "SchoolCourse" (
+  `CREATE TABLE IF NOT EXISTS "Course" (
     "id" TEXT PRIMARY KEY,
-    "code" TEXT NOT NULL,
     "name" TEXT NOT NULL,
-    "status" TEXT DEFAULT 'IN_PROGRESS',
+    "credits" INTEGER NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'NOT_STARTED',
+    "category" TEXT,
+    "completedDate" TEXT,
     "grade" TEXT,
-    "credits" INTEGER,
-    "startDate" TEXT,
-    "endDate" TEXT,
     "notes" TEXT,
-    "createdAt" TEXT NOT NULL
+    "sortOrder" INTEGER DEFAULT 0,
+    "createdAt" TEXT NOT NULL,
+    "updatedAt" TEXT
   )`,
+  `CREATE INDEX IF NOT EXISTS "Course_status_idx" ON "Course"("status")`,
   `CREATE TABLE IF NOT EXISTS "WorkProject" (
     "id" TEXT PRIMARY KEY,
     "title" TEXT NOT NULL,
@@ -212,6 +218,12 @@ export async function GET() {
     if (Number(foodCount[0]?.cnt || 0) === 0) {
       await seedFoods()
     }
+
+    // Seed courses if table exists
+    try {
+      const courseCount: any[] = await prisma.$queryRawUnsafe(`SELECT COUNT(*) as cnt FROM "SchoolCourse"`)
+      // Courses can be seeded later
+    } catch {}
 
     return NextResponse.json({ success: true, tables: CREATE_TABLES.length })
   } catch (error: any) {
@@ -411,6 +423,56 @@ async function seedFoods() {
     await prisma.$executeRawUnsafe(
       `INSERT OR IGNORE INTO "Food" ("id","name","category","servingSize","servingUnit","calories","protein","carbs","fat","isCustom","createdAt") VALUES (?,?,?,?,?,?,?,?,?,0,?)`,
       id, f.name, f.category, f.servingSize, f.servingUnit, f.calories, f.protein, f.carbs, f.fat, now
+    )
+  }
+}
+
+async function seedCourses() {
+  const now = new Date().toISOString()
+  const courses = [
+    { name: "Applied Probability and Statistics", credits: 3, status: "COMPLETED", sortOrder: 1 },
+    { name: "Scripting & Programming Applications", credits: 4, status: "COMPLETED", sortOrder: 2 },
+    { name: "Introduction to Communication", credits: 3, status: "COMPLETED", sortOrder: 3 },
+    { name: "Composition: Successful", credits: 3, status: "COMPLETED", sortOrder: 4 },
+    { name: "American Politics & the US Constitution", credits: 3, status: "COMPLETED", sortOrder: 5 },
+    { name: "Software Design and Quality Assurance", credits: 3, status: "COMPLETED", sortOrder: 6 },
+    { name: "Web Development Foundations", credits: 3, status: "COMPLETED", sortOrder: 7 },
+    { name: "Data Management - Foundations", credits: 3, status: "COMPLETED", sortOrder: 8 },
+    { name: "Data Management - Applications", credits: 4, status: "COMPLETED", sortOrder: 9 },
+    { name: "Network and Security - Foundations", credits: 3, status: "COMPLETED", sortOrder: 10 },
+    { name: "Practical Applications of Prompt", credits: 2, status: "COMPLETED", sortOrder: 11 },
+    { name: "Linux Foundations", credits: 3, status: "COMPLETED", sortOrder: 12 },
+    { name: "Java Fundamentals", credits: 3, status: "COMPLETED", sortOrder: 13 },
+    { name: "Introduction to Computer Science", credits: 4, status: "COMPLETED", sortOrder: 14 },
+    { name: "Intro to Systems Thinking & Apps", credits: 3, status: "COMPLETED", sortOrder: 15 },
+    { name: "Computer Architecture", credits: 3, status: "COMPLETED", sortOrder: 16 },
+    { name: "Operating Systems for Comp Scientists", credits: 3, status: "ACTIVE", sortOrder: 17 },
+    { name: "Java Frameworks", credits: 3, status: "ACTIVE", sortOrder: 18 },
+    { name: "Version Control", credits: 1, status: "ACTIVE", sortOrder: 19 },
+    { name: "Calculus I", credits: 4, status: "ACTIVE", sortOrder: 20 },
+    { name: "Ethics in Technology", credits: 3, status: "NOT_STARTED", sortOrder: 21 },
+    { name: "Health, Fitness, and Wellness", credits: 4, status: "NOT_STARTED", sortOrder: 22 },
+    { name: "Fundamentals of Information Security", credits: 3, status: "NOT_STARTED", sortOrder: 23 },
+    { name: "Business of IT - Applications", credits: 4, status: "NOT_STARTED", sortOrder: 24 },
+    { name: "Natural Science Lab", credits: 2, status: "NOT_STARTED", sortOrder: 25 },
+    { name: "Advanced Java", credits: 3, status: "NOT_STARTED", sortOrder: 26 },
+    { name: "Discrete Mathematics I", credits: 4, status: "NOT_STARTED", sortOrder: 27 },
+    { name: "Discrete Mathematics II", credits: 4, status: "NOT_STARTED", sortOrder: 28 },
+    { name: "Data Structures and Algorithms II", credits: 4, status: "NOT_STARTED", sortOrder: 29 },
+    { name: "Formal Languages Overview", credits: 3, status: "NOT_STARTED", sortOrder: 30 },
+    { name: "Back-End Programming", credits: 3, status: "NOT_STARTED", sortOrder: 31 },
+    { name: "Applied Algorithms and Reasoning", credits: 3, status: "NOT_STARTED", sortOrder: 32 },
+    { name: "Software Engineering", credits: 4, status: "NOT_STARTED", sortOrder: 33 },
+    { name: "Intro to AI for Comp Scientists", credits: 2, status: "NOT_STARTED", sortOrder: 34 },
+    { name: "AI Optimization for Comp Scientists", credits: 3, status: "NOT_STARTED", sortOrder: 35 },
+    { name: "AI & Machine Learning Foundations", credits: 3, status: "NOT_STARTED", sortOrder: 36 },
+    { name: "Computer Science Project with Team", credits: 3, status: "NOT_STARTED", sortOrder: 37 },
+  ]
+  for (const c of courses) {
+    const id = gid()
+    await prisma.$executeRawUnsafe(
+      `INSERT OR IGNORE INTO "Course" ("id","name","credits","status","sortOrder","createdAt") VALUES (?,?,?,?,?,?)`,
+      id, c.name, c.credits, c.status, c.sortOrder, now
     )
   }
 }
