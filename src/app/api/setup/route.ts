@@ -208,27 +208,39 @@ export async function GET() {
     }
 
     // Seed exercises if empty
-    const exerciseCount: any[] = await prisma.$queryRawUnsafe(`SELECT COUNT(*) as cnt FROM "Exercise"`)
-    if (Number(exerciseCount[0]?.cnt || 0) === 0) {
-      await seedExercises()
-    }
+    let exerciseSeeded = false
+    try {
+      const exerciseCount: any[] = await prisma.$queryRawUnsafe(`SELECT COUNT(*) as cnt FROM "Exercise"`)
+      if (Number(exerciseCount[0]?.cnt || 0) === 0) {
+        await seedExercises()
+        exerciseSeeded = true
+      }
+    } catch (e: any) { console.error("Exercise seed error:", e.message) }
 
     // Seed foods if empty
-    const foodCount: any[] = await prisma.$queryRawUnsafe(`SELECT COUNT(*) as cnt FROM "Food"`)
-    if (Number(foodCount[0]?.cnt || 0) === 0) {
-      await seedFoods()
-    }
-
-    // Seed courses if table exists
+    let foodSeeded = false
     try {
-      const courseCount: any[] = await prisma.$queryRawUnsafe(`SELECT COUNT(*) as cnt FROM "SchoolCourse"`)
-      // Courses can be seeded later
-    } catch {}
+      const foodCount: any[] = await prisma.$queryRawUnsafe(`SELECT COUNT(*) as cnt FROM "Food"`)
+      if (Number(foodCount[0]?.cnt || 0) === 0) {
+        await seedFoods()
+        foodSeeded = true
+      }
+    } catch (e: any) { console.error("Food seed error:", e.message) }
 
-    return NextResponse.json({ success: true, tables: CREATE_TABLES.length })
+    // Seed courses if empty
+    let coursesSeeded = false
+    try {
+      const courseCount: any[] = await prisma.$queryRawUnsafe(`SELECT COUNT(*) as cnt FROM "Course"`)
+      if (Number(courseCount[0]?.cnt || 0) === 0) {
+        await seedCourses()
+        coursesSeeded = true
+      }
+    } catch (e: any) { console.error("Course seed error:", e.message) }
+
+    return NextResponse.json({ success: true, tables: CREATE_TABLES.length, exerciseSeeded, foodSeeded, coursesSeeded })
   } catch (error: any) {
     console.error("Setup error:", error)
-    return NextResponse.json({ error: "Setup failed" }, { status: 500 })
+    return NextResponse.json({ error: "Setup failed", details: error.message }, { status: 500 })
   }
 }
 
