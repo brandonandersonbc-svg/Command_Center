@@ -28,6 +28,7 @@ export default function FinancePage() {
   const [purchaseForm, setPurchaseForm] = useState({ asset: "bitcoin", amountSpent: "", priceAt: "" })
   const [saving, setSaving] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+  const [chartAsset, setChartAsset] = useState("BTCUSD")
 
   const fetchData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true)
@@ -353,6 +354,34 @@ export default function FinancePage() {
             <p className="text-xs text-[#555] mt-1">{fmtUsd(asset.currentPrice)}</p>
           </div>
         ))}
+      </div>
+
+      {/* ═══ LIVE CHART ═══ */}
+      <div className="bg-[#1A1A1A] rounded-xl border border-[#2D2D2D] overflow-hidden">
+        <div className="flex items-center gap-2 p-3 border-b border-[#2D2D2D]">
+          <Activity className="w-4 h-4 text-[#2563EB]" />
+          <h3 className="text-sm font-semibold text-[#F5F5F5]">Live Chart</h3>
+          <div className="flex gap-1 ml-auto">
+            {[
+              { symbol: "BTCUSD", label: "BTC" },
+              { symbol: "SOLUSD", label: "SOL" },
+              { symbol: "ETHUSD", label: "ETH" },
+            ].map(c => (
+              <button key={c.symbol} onClick={() => setChartAsset(c.symbol)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                  chartAsset === c.symbol ? "bg-[#2563EB] text-white" : "bg-[#2D2D2D] text-[#A0A0A0] hover:text-[#F5F5F5]"
+                }`}>{c.label}</button>
+            ))}
+          </div>
+        </div>
+        <div className="h-[400px] sm:h-[500px]">
+          <iframe
+            key={chartAsset}
+            src={`https://s.tradingview.com/widgetembed/?frameElementId=tradingview_chart&symbol=${chartAsset}&interval=D&hidesidetoolbar=0&symboledit=0&saveimage=0&toolbarbg=0D0D0D&theme=dark&style=1&timezone=America%2FLos_Angeles&withdateranges=1&showpopupbutton=0&width=100%25&height=100%25`}
+            style={{ width: "100%", height: "100%", border: "none" }}
+            allowFullScreen
+          />
+        </div>
       </div>
 
       {/* ═══ TECHNICAL LEVELS ═══ */}
