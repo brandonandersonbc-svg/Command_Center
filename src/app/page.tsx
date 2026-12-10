@@ -15,9 +15,9 @@ const MODULES = [
     icon: DollarSign,
     color: "#16A34A",
     stats: [
-      { label: "Portfolio", value: "—" },
-      { label: "Monthly Budget", value: "—" },
-      { label: "Net Worth", value: "—" },
+      { label: "Portfolio", value: "loading", key: "portfolio" },
+      { label: "P&L", value: "loading", key: "pl" },
+      { label: "BTC Price", value: "loading", key: "btc" },
     ],
   },
   {
@@ -121,11 +121,13 @@ const MODULES = [
 export default function Dashboard() {
   const [greeting, setGreeting] = useState("Welcome")
   const [dateStr, setDateStr] = useState("")
+  const [financeData, setFinanceData] = useState<any>(null)
 
   useEffect(() => {
     const hour = new Date().getHours()
     setGreeting(hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening")
     setDateStr(new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }))
+    fetch("/api/finance").then(r => r.ok ? r.json() : null).then(d => setFinanceData(d)).catch(() => {})
   }, [])
 
   return (
@@ -159,12 +161,26 @@ export default function Dashboard() {
                 <ChevronRight size={16} className="text-[#3D3D3D] group-hover:text-[#A0A0A0] transition-colors" />
               </div>
               <div className="grid grid-cols-3 gap-2 mt-4 pt-3 border-t border-[#2D2D2D]">
-                {mod.stats.map((stat) => (
+                {mod.stats.map((stat: any) => {
+                  let displayValue = stat.value
+                  if (mod.href === "/finance" && financeData) {
+                    if (stat.key === "portfolio") displayValue = "$" + (financeData.totalValue || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })
+                    if (stat.key === "pl") {
+                      const pl = financeData.totalPL || 0
+                      displayValue = (pl >= 0 ? "+" : "") + "$" + Math.abs(pl).toLocaleString(undefined, { maximumFractionDigits: 0 })
+                    }
+                    if (stat.key === "btc") displayValue = "$" + (financeData.prices?.bitcoin?.usd || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })
+                  }
+                  return (
                   <div key={stat.label}>
-                    <p className="text-xs font-medium text-[#F5F5F5]">{stat.value}</p>
+                    <p className={`text-xs font-medium ${
+                      stat.key === "pl" && financeData?.totalPL >= 0 ? "text-[#16A34A]" :
+                      stat.key === "pl" && financeData?.totalPL < 0 ? "text-[#DC2626]" : "text-[#F5F5F5]"
+                    }`}>{displayValue}</p>
                     <p className="text-[10px] text-[#555]">{stat.label}</p>
                   </div>
-                ))}
+                  )
+                })}
               </div>
             </Link>
           )

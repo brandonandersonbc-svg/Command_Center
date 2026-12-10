@@ -1,17 +1,364 @@
 "use client"
-import { DollarSign } from "lucide-react"
+
+import { useState, useEffect, useCallback } from "react"
+import {
+  DollarSign, RefreshCw, TrendingUp, TrendingDown, AlertTriangle,
+  Shield, Target, Clock, ChevronRight, Activity, Loader2,
+} from "lucide-react"
+
+interface PortfolioAsset {
+  qty: number; avgCost: number; label: string; symbol: string
+  currentPrice: number; value: number; cost: number; pl: number; plPct: number
+  change24h: number; marketCap: number; allocation: number
+}
+
+interface Alert { message: string; color: string }
+interface Milestone { price: number; label: string; reached: boolean }
 
 export default function FinancePage() {
+  const [data, setData] = useState<any>(null)
+  const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [countdown, setCountdown] = useState(60)
+  const [error, setError] = useState("")
+
+  const fetchData = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true)
+    try {
+      const res = await fetch("/api/finance")
+      if (res.ok) {
+        setData(await res.json())
+        setError("")
+        setCountdown(60)
+      } else {
+        setError("Failed to fetch market data")
+      }
+    } catch { setError("Network error") }
+    finally { setLoading(false); setRefreshing(false) }
+  }, [])
+
+  useEffect(() => {
+    fetchData()
+    const interval = setInterval(() => fetchData(), 60000)
+    return () => clearInterval(interval)
+  }, [fetchData])
+
+  useEffect(() => {
+    const timer = setInterval(() => setCountdown(c => Math.max(0, c - 1)), 1000)
+    return () => clearInterval(timer)
+  }, [])
+
+  const fmt = (n: number, dec = 2) => n.toLocaleString(undefined, { minimumFractionDigits: dec, maximumFractionDigits: dec })
+  const fmtUsd = (n: number) => "$" + fmt(n)
+  const fmtPct = (n: number) => (n >= 0 ? "+" : "") + fmt(n) + "%"
+  const plColor = (n: number) => n >= 0 ? "text-[#16A34A]" : "text-[#DC2626]"
+
+  if (loading) return (
+    <div className="space-y-4">
+      <div className="h-8 w-48 bg-[#2D2D2D] rounded animate-pulse" />
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {[1,2,3].map(i => <div key={i} className="h-40 bg-[#1A1A1A] rounded-xl border border-[#2D2D2D] animate-pulse" />)}
+      </div>
+      <div className="h-60 bg-[#1A1A1A] rounded-xl border border-[#2D2D2D] animate-pulse" />
+    </div>
+  )
+
+  if (!data) return <div className="text-center py-20 text-[#A0A0A0]">{error || "No data available"}</div>
+
+  const { portfolio, totalValue, totalPL, totalPLPct, fearGreed, analysis, alerts, deployment, cycle } = data
+  const assets = Object.entries(portfolio) as [string, PortfolioAsset][]
+
+  const fgColor = fearGreed.value <= 25 ? "#16A34A" : fearGreed.value <= 40 ? "#16A34A" : fearGreed.value <= 60 ? "#D97706" : fearGreed.value <= 75 ? "#D97706" : "#DC2626"
+  const fgLabel = fearGreed.value <= 25 ? "EXTREME FEAR — BUY" : fearGreed.value <= 40 ? "FEAR — ACCUMULATE" : fearGreed.value <= 60 ? "NEUTRAL" : fearGreed.value <= 75 ? "GREED — CAUTION" : "EXTREME GREED — SELL"
+
   return (
-    <div>
-      <h1 className="text-2xl font-bold text-[#F5F5F5] flex items-center gap-3">
-        <DollarSign className="w-7 h-7 text-[#16A34A]" />Finance
-      </h1>
-      <p className="text-sm text-[#A0A0A0] mt-1">Track investments, budget, and net worth</p>
-      <div className="mt-8 bg-[#1A1A1A] rounded-xl border border-[#2D2D2D] p-12 text-center">
-        <DollarSign className="w-12 h-12 text-[#2D2D2D] mx-auto mb-3" />
-        <p className="text-[#A0A0A0]">Coming soon</p>
-        <p className="text-[11px] text-[#555] mt-1">Crypto portfolio, budget tracking, net worth</p>
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-[#F5F5F5] flex items-center gap-3">
+            <DollarSign className="w-7 h-7 text-[#16A34A]" />Finance
+          </h1>
+          <p className="text-xs text-[#555] mt-1">
+            Last updated: {new Date(data.lastUpdated).toLocaleTimeString()} · Refreshes in {countdown}s
+          </p>
+        </div>
+        <button onClick={() => fetchData(true)} disabled={refreshing}
+          className="flex items-center gap-2 px-4 py-2 bg-[#2D2D2D] text-[#A0A0A0] rounded-lg text-sm hover:text-[#F5F5F5] transition-colors disabled:opacity-50">
+          <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />Refresh
+        </button>
+      </div>
+
+      {/* ═══ PORTFOLIO OVERVIEW ═══ */}
+      <div className="bg-[#1A1A1A] rounded-xl border border-[#2D2D2D] p-6">
+        <div className="flex items-end gap-4 mb-6">
+          <div>
+            <p className="text-xs text-[#555] uppercase tracking-wider">Total Portfolio</p>
+            <p className="text-4xl font-bold text-[#F5F5F5]">{fmtUsd(totalValue)}</p>
+          </div>
+          <div className="pb-1">
+            <span className={`text-lg font-semibold ${plColor(totalPL)}`}>
+              {totalPL >= 0 ? "+" : ""}{fmtUsd(totalPL)} ({fmtPct(totalPLPct)})
+            </span>
+          </div>
+        </div>
+
+        {/* Asset Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {assets.map(([coin, asset]) => (
+            <div key={coin} className="bg-[#0D0D0D] rounded-xl border border-[#2D2D2D] p-4">
+              <div className="flex items-center justify-between mb-3">
+                <div>
+                  <p className="text-sm font-semibold text-[#F5F5F5]">{asset.label}</p>
+                  <p className="text-[10px] text-[#555]">{asset.symbol} · {asset.qty.toFixed(coin === "bitcoin" ? 4 : coin === "ethereum" ? 2 : 1)} units</p>
+                </div>
+                <span className={`text-xs font-medium px-2 py-0.5 rounded ${
+                  asset.change24h >= 0 ? "bg-[#16A34A]/15 text-[#16A34A]" : "bg-[#DC2626]/15 text-[#DC2626]"
+                }`}>
+                  {fmtPct(asset.change24h)} 24h
+                </span>
+              </div>
+              <p className="text-xl font-bold text-[#F5F5F5]">{fmtUsd(asset.value)}</p>
+              <div className="flex items-center justify-between mt-2">
+                <span className="text-xs text-[#555]">Price: {fmtUsd(asset.currentPrice)}</span>
+                <span className={`text-xs font-medium ${plColor(asset.pl)}`}>
+                  {asset.pl >= 0 ? "+" : ""}{fmtUsd(asset.pl)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between mt-1">
+                <span className="text-xs text-[#555]">Avg: {fmtUsd(asset.avgCost)}</span>
+                <span className="text-[10px] text-[#555]">{fmt(asset.allocation, 1)}% of portfolio</span>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Allocation Bar */}
+        <div className="mt-4 flex h-3 rounded-full overflow-hidden bg-[#2D2D2D]">
+          {assets.map(([coin, asset]) => {
+            const colors: Record<string, string> = { bitcoin: "#D97706", solana: "#7C3AED", ethereum: "#2563EB" }
+            return <div key={coin} style={{ width: `${asset.allocation}%`, backgroundColor: colors[coin] || "#555" }} className="transition-all duration-500" />
+          })}
+        </div>
+        <div className="flex gap-4 mt-2">
+          {assets.map(([coin, asset]) => {
+            const colors: Record<string, string> = { bitcoin: "#D97706", solana: "#7C3AED", ethereum: "#2563EB" }
+            return (
+              <div key={coin} className="flex items-center gap-1.5">
+                <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: colors[coin] }} />
+                <span className="text-[10px] text-[#555]">{asset.symbol} {fmt(asset.allocation, 0)}%</span>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* ═══ MARKET DASHBOARD ═══ */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        {/* Fear & Greed */}
+        <div className="bg-[#1A1A1A] rounded-xl border border-[#2D2D2D] p-4 col-span-2 md:col-span-1">
+          <p className="text-[10px] text-[#555] uppercase tracking-wider mb-2">Fear & Greed</p>
+          <p className="text-3xl font-bold" style={{ color: fgColor }}>{fearGreed.value}</p>
+          <p className="text-[10px] font-medium mt-1" style={{ color: fgColor }}>{fgLabel}</p>
+        </div>
+        {/* 24h Changes */}
+        {assets.map(([coin, asset]) => (
+          <div key={coin} className="bg-[#1A1A1A] rounded-xl border border-[#2D2D2D] p-4">
+            <p className="text-[10px] text-[#555] uppercase tracking-wider mb-2">{asset.symbol} 24h</p>
+            <p className={`text-2xl font-bold ${plColor(asset.change24h)}`}>{fmtPct(asset.change24h)}</p>
+            <p className="text-xs text-[#555] mt-1">{fmtUsd(asset.currentPrice)}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* ═══ TECHNICAL LEVELS ═══ */}
+      <div className="bg-[#1A1A1A] rounded-xl border border-[#2D2D2D] p-6">
+        <h2 className="text-sm font-semibold text-[#F5F5F5] mb-4 flex items-center gap-2">
+          <Activity className="w-4 h-4 text-[#2563EB]" />Technical Levels
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {Object.entries(analysis).map(([coin, a]: [string, any]) => {
+            const signalColors: Record<string, { bg: string; text: string }> = {
+              green: { bg: "bg-[#16A34A]/15", text: "text-[#16A34A]" },
+              amber: { bg: "bg-[#D97706]/15", text: "text-[#D97706]" },
+              red: { bg: "bg-[#DC2626]/15", text: "text-[#DC2626]" },
+              blue: { bg: "bg-[#2563EB]/15", text: "text-[#2563EB]" },
+            }
+            const sc = signalColors[a.color] || signalColors.blue
+            const allLevels = [...a.levels.resistance.slice().reverse(), ...a.levels.support]
+            const coinLabels: Record<string, string> = { bitcoin: "Bitcoin", solana: "Solana", ethereum: "Ethereum" }
+
+            return (
+              <div key={coin} className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[#F5F5F5]">{coinLabels[coin] || coin}</span>
+                  <span className={`text-[9px] font-bold px-2 py-0.5 rounded ${sc.bg} ${sc.text}`}>{a.signal}</span>
+                </div>
+                <div className="space-y-1">
+                  {allLevels.map((level: number, i: number) => {
+                    const isResistance = a.levels.resistance.includes(level)
+                    const isNearCurrent = Math.abs(a.currentPrice - level) / a.currentPrice < 0.02
+                    const isBelowPrice = level < a.currentPrice
+
+                    // Insert current price marker
+                    const showCurrentAbove = i > 0 && allLevels[i - 1] > a.currentPrice && level < a.currentPrice
+
+                    return (
+                      <div key={level}>
+                        {showCurrentAbove && (
+                          <div className="flex items-center gap-2 py-1.5 px-3 bg-[#2563EB]/10 rounded border border-[#2563EB]/30">
+                            <ChevronRight className="w-3 h-3 text-[#2563EB]" />
+                            <span className="text-xs font-bold text-[#2563EB] flex-1">
+                              {fmtUsd(a.currentPrice)}
+                            </span>
+                            <span className="text-[9px] text-[#2563EB]">YOU ARE HERE</span>
+                          </div>
+                        )}
+                        <div className={`flex items-center gap-2 py-1 px-3 rounded ${
+                          isNearCurrent ? "bg-[#2563EB]/5" : ""
+                        }`}>
+                          <div className={`w-1.5 h-1.5 rounded-full ${isResistance ? "bg-[#DC2626]" : "bg-[#16A34A]"}`} />
+                          <span className={`text-[11px] flex-1 ${isBelowPrice ? "text-[#16A34A]" : "text-[#DC2626]"}`}>
+                            {fmtUsd(level)}
+                          </span>
+                          <span className="text-[9px] text-[#555]">{isResistance ? "R" : "S"}</span>
+                        </div>
+                      </div>
+                    )
+                  })}
+                  {/* If price is below all levels */}
+                  {a.currentPrice < allLevels[allLevels.length - 1] && (
+                    <div className="flex items-center gap-2 py-1.5 px-3 bg-[#2563EB]/10 rounded border border-[#2563EB]/30">
+                      <ChevronRight className="w-3 h-3 text-[#2563EB]" />
+                      <span className="text-xs font-bold text-[#2563EB] flex-1">{fmtUsd(a.currentPrice)}</span>
+                      <span className="text-[9px] text-[#2563EB]">YOU ARE HERE</span>
+                    </div>
+                  )}
+                  {/* If price is above all levels */}
+                  {a.currentPrice > allLevels[0] && (
+                    <div className="flex items-center gap-2 py-1.5 px-3 bg-[#16A34A]/10 rounded border border-[#16A34A]/30 -order-1">
+                      <ChevronRight className="w-3 h-3 text-[#16A34A]" />
+                      <span className="text-xs font-bold text-[#16A34A] flex-1">{fmtUsd(a.currentPrice)}</span>
+                      <span className="text-[9px] text-[#16A34A]">BREAKOUT</span>
+                    </div>
+                  )}
+                </div>
+                <p className="text-[10px] text-[#555] italic">{a.detail}</p>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* ═══ ALERTS & SIGNALS ═══ */}
+      <div className="bg-[#1A1A1A] rounded-xl border border-[#2D2D2D] p-6">
+        <h2 className="text-sm font-semibold text-[#F5F5F5] mb-4 flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-[#D97706]" />Alerts & Signals
+        </h2>
+        <div className="space-y-2">
+          {(alerts as Alert[]).map((alert, i) => {
+            const colors: Record<string, { bg: string; border: string; text: string; dot: string }> = {
+              green: { bg: "bg-[#16A34A]/5", border: "border-l-[#16A34A]", text: "text-[#16A34A]", dot: "bg-[#16A34A]" },
+              amber: { bg: "bg-[#D97706]/5", border: "border-l-[#D97706]", text: "text-[#D97706]", dot: "bg-[#D97706]" },
+              red: { bg: "bg-[#DC2626]/5", border: "border-l-[#DC2626]", text: "text-[#DC2626]", dot: "bg-[#DC2626]" },
+              blue: { bg: "bg-[#2563EB]/5", border: "border-l-[#2563EB]", text: "text-[#2563EB]", dot: "bg-[#2563EB]" },
+            }
+            const c = colors[alert.color] || colors.blue
+            return (
+              <div key={i} className={`${c.bg} border-l-2 ${c.border} px-4 py-3 rounded-r-lg`}>
+                <div className="flex items-center gap-2">
+                  <div className={`w-2 h-2 rounded-full ${c.dot} ${alert.color === "green" ? "animate-pulse" : ""}`} />
+                  <p className={`text-xs ${c.text}`}>{alert.message}</p>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* ═══ DEPLOYMENT PLAN ═══ */}
+      <div className="bg-[#1A1A1A] rounded-xl border border-[#2D2D2D] p-6">
+        <h2 className="text-sm font-semibold text-[#F5F5F5] mb-4 flex items-center gap-2">
+          <Target className="w-4 h-4 text-[#7C3AED]" />Deployment Plan
+        </h2>
+        <div className="grid grid-cols-3 gap-4 mb-4">
+          <div className="bg-[#0D0D0D] rounded-lg p-3">
+            <p className="text-lg font-bold text-[#F5F5F5]">${deployment.dryPowder.toLocaleString()}</p>
+            <p className="text-[10px] text-[#555]">TO DEPLOY</p>
+          </div>
+          <div className="bg-[#0D0D0D] rounded-lg p-3">
+            <p className="text-lg font-bold text-[#D97706]">${deployment.reserve.toLocaleString()}</p>
+            <p className="text-[10px] text-[#555]">RESERVE</p>
+          </div>
+          <div className="bg-[#0D0D0D] rounded-lg p-3">
+            <p className="text-lg font-bold text-[#16A34A]">${deployment.weeklyDCA}/wk</p>
+            <p className="text-[10px] text-[#555]">DCA</p>
+          </div>
+        </div>
+        <div className="space-y-2">
+          {deployment.triggers.map((trigger: any, i: number) => {
+            const statusColors: Record<string, { bg: string; text: string }> = {
+              WATCHING: { bg: "bg-[#D97706]/15", text: "text-[#D97706]" },
+              NOT_TRIGGERED: { bg: "bg-[#555]/15", text: "text-[#555]" },
+              TRIGGERED: { bg: "bg-[#16A34A]/15", text: "text-[#16A34A]" },
+            }
+            const sc = statusColors[trigger.status] || statusColors.NOT_TRIGGERED
+            return (
+              <div key={i} className="flex items-center gap-3 bg-[#0D0D0D] rounded-lg px-4 py-3">
+                <div className="flex-1">
+                  <p className="text-xs text-[#F5F5F5]">{trigger.label}</p>
+                  <p className="text-[10px] text-[#555]">{trigger.action}</p>
+                </div>
+                <span className={`text-[9px] font-bold px-2 py-1 rounded ${sc.bg} ${sc.text}`}>{trigger.status.replace("_", " ")}</span>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* ═══ CYCLE POSITION ═══ */}
+      <div className="bg-[#1A1A1A] rounded-xl border border-[#2D2D2D] p-6">
+        <h2 className="text-sm font-semibold text-[#F5F5F5] mb-2 flex items-center gap-2">
+          <Clock className="w-4 h-4 text-[#2563EB]" />Cycle Position
+        </h2>
+        <p className="text-[10px] text-[#555] mb-4">Month {cycle.monthsElapsed} of {cycle.monthsTotal} — {cycle.phase} Phase</p>
+
+        {/* Cycle Progress Bar */}
+        <div className="relative mb-6">
+          <div className="w-full h-4 bg-[#2D2D2D] rounded-full overflow-hidden">
+            <div className="h-full bg-gradient-to-r from-[#16A34A] to-[#2563EB] rounded-full transition-all duration-1000" style={{ width: `${cycle.progress}%` }} />
+          </div>
+          {/* Milestones */}
+          <div className="relative mt-2">
+            {(cycle.milestones as Milestone[]).map((m, i) => {
+              const position = ((m.price - cycle.bottom) / (cycle.target - cycle.bottom)) * 100
+              return (
+                <div key={i} className="absolute -translate-x-1/2" style={{ left: `${Math.min(100, position)}%` }}>
+                  <div className={`w-1 h-3 mx-auto ${m.reached ? "bg-[#16A34A]" : "bg-[#555]"}`} />
+                  <p className={`text-[8px] whitespace-nowrap mt-0.5 ${m.reached ? "text-[#16A34A]" : "text-[#555]"}`}>
+                    ${(m.price / 1000).toFixed(0)}K
+                  </p>
+                  <p className="text-[7px] text-[#555] whitespace-nowrap">{m.label}</p>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-4 mt-10">
+          <div>
+            <p className="text-xs text-[#555]">Current</p>
+            <p className="text-sm font-bold text-[#F5F5F5]">{fmtUsd(cycle.currentPrice)}</p>
+          </div>
+          <div>
+            <p className="text-xs text-[#555]">From Bottom</p>
+            <p className="text-sm font-bold text-[#16A34A]">+{fmt(((cycle.currentPrice - cycle.bottom) / cycle.bottom) * 100, 1)}%</p>
+          </div>
+          <div>
+            <p className="text-xs text-[#555]">To Target</p>
+            <p className="text-sm font-bold text-[#2563EB]">{fmt(((cycle.target - cycle.currentPrice) / cycle.currentPrice) * 100, 0)}% upside</p>
+          </div>
+        </div>
       </div>
     </div>
   )
