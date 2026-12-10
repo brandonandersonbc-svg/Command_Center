@@ -199,6 +199,13 @@ const CREATE_TABLES = [
     "notes" TEXT,
     "createdAt" TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS "PortfolioPosition" (
+    "id" TEXT PRIMARY KEY,
+    "asset" TEXT NOT NULL UNIQUE,
+    "qty" REAL NOT NULL,
+    "avgCost" REAL NOT NULL,
+    "updatedAt" TEXT NOT NULL
+  )`,
 ]
 
 export async function GET() {

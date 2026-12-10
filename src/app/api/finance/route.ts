@@ -1,9 +1,35 @@
 import { NextResponse } from "next/server"
+import { prisma } from "@/lib/prisma"
 
-const POSITIONS: Record<string, { qty: number; avgCost: number; label: string; symbol: string }> = {
+const DEFAULT_POSITIONS: Record<string, { qty: number; avgCost: number; label: string; symbol: string }> = {
   bitcoin: { qty: 0.21446188, avgCost: 46884.64, label: "Bitcoin", symbol: "BTC" },
   solana: { qty: 168.64663489, avgCost: 59.92, label: "Solana", symbol: "SOL" },
   ethereum: { qty: 4.44371343, avgCost: 1442.87, label: "Ethereum", symbol: "ETH" },
+}
+
+const LABELS: Record<string, { label: string; symbol: string }> = {
+  bitcoin: { label: "Bitcoin", symbol: "BTC" },
+  solana: { label: "Solana", symbol: "SOL" },
+  ethereum: { label: "Ethereum", symbol: "ETH" },
+}
+
+async function getPositions(): Promise<Record<string, { qty: number; avgCost: number; label: string; symbol: string }>> {
+  try {
+    const rows: any[] = await prisma.$queryRawUnsafe(`SELECT * FROM "PortfolioPosition"`)
+    if (rows.length > 0) {
+      const positions: Record<string, { qty: number; avgCost: number; label: string; symbol: string }> = {}
+      for (const r of rows) {
+        const lbl = LABELS[r.asset] || { label: r.asset, symbol: r.asset.toUpperCase() }
+        positions[r.asset] = { qty: Number(r.qty), avgCost: Number(r.avgCost), ...lbl }
+      }
+      // Fill in any missing assets from defaults
+      for (const [asset, def] of Object.entries(DEFAULT_POSITIONS)) {
+        if (!positions[asset]) positions[asset] = def
+      }
+      return positions
+    }
+  } catch {}
+  return DEFAULT_POSITIONS
 }
 
 const KEY_LEVELS: Record<string, { support: number[]; resistance: number[]; breakoutTarget: number; cycleTarget: number }> = {
@@ -115,6 +141,7 @@ export async function GET() {
     } catch {}
 
     // Calculate portfolio
+    const POSITIONS = await getPositions()
     const portfolio: Record<string, any> = {}
     let totalValue = 0
     let totalCost = 0

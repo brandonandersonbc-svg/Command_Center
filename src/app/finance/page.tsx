@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react"
 import {
   DollarSign, RefreshCw, TrendingUp, TrendingDown, AlertTriangle,
   Shield, Target, Clock, ChevronRight, Activity, Loader2,
+  Pencil, Plus, X, Check,
 } from "lucide-react"
 
 interface PortfolioAsset {
@@ -21,6 +22,12 @@ export default function FinancePage() {
   const [refreshing, setRefreshing] = useState(false)
   const [countdown, setCountdown] = useState(60)
   const [error, setError] = useState("")
+  const [showEdit, setShowEdit] = useState(false)
+  const [showLogPurchase, setShowLogPurchase] = useState(false)
+  const [editForm, setEditForm] = useState({ btcQty: "", btcAvg: "", solQty: "", solAvg: "", ethQty: "", ethAvg: "" })
+  const [purchaseForm, setPurchaseForm] = useState({ asset: "bitcoin", amountSpent: "", priceAt: "" })
+  const [saving, setSaving] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
 
   const fetchData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true)
@@ -47,6 +54,79 @@ export default function FinancePage() {
     const timer = setInterval(() => setCountdown(c => Math.max(0, c - 1)), 1000)
     return () => clearInterval(timer)
   }, [])
+
+  const openEdit = () => {
+    if (data?.portfolio) {
+      const p = data.portfolio
+      setEditForm({
+        btcQty: String(p.bitcoin?.qty || 0),
+        btcAvg: String(p.bitcoin?.avgCost || 0),
+        solQty: String(p.solana?.qty || 0),
+        solAvg: String(p.solana?.avgCost || 0),
+        ethQty: String(p.ethereum?.qty || 0),
+        ethAvg: String(p.ethereum?.avgCost || 0),
+      })
+    }
+    setShowEdit(true)
+    setShowLogPurchase(false)
+  }
+
+  const savePositions = async () => {
+    setSaving(true)
+    try {
+      await fetch("/api/finance/positions", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          positions: {
+            bitcoin: { qty: parseFloat(editForm.btcQty) || 0, avgCost: parseFloat(editForm.btcAvg) || 0 },
+            solana: { qty: parseFloat(editForm.solQty) || 0, avgCost: parseFloat(editForm.solAvg) || 0 },
+            ethereum: { qty: parseFloat(editForm.ethQty) || 0, avgCost: parseFloat(editForm.ethAvg) || 0 },
+          },
+        }),
+      })
+      setShowEdit(false)
+      setToast("Positions updated")
+      setTimeout(() => setToast(null), 3000)
+      fetchData(true)
+    } catch {}
+    finally { setSaving(false) }
+  }
+
+  const logPurchase = async () => {
+    if (!purchaseForm.amountSpent || !purchaseForm.priceAt) return
+    setSaving(true)
+    try {
+      const res = await fetch("/api/finance/positions", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          logPurchase: {
+            asset: purchaseForm.asset,
+            amountSpent: parseFloat(purchaseForm.amountSpent),
+            priceAt: parseFloat(purchaseForm.priceAt),
+          },
+        }),
+      })
+      if (res.ok) {
+        const result = await res.json()
+        setShowLogPurchase(false)
+        setPurchaseForm({ asset: "bitcoin", amountSpent: "", priceAt: "" })
+        setToast(`Logged: +${result.addedQty?.toFixed(6)} ${purchaseForm.asset.toUpperCase()} — new avg cost: $${result.newAvgCost?.toFixed(2)}`)
+        setTimeout(() => setToast(null), 5000)
+        fetchData(true)
+      }
+    } catch {}
+    finally { setSaving(false) }
+  }
+
+  const purchasePreview = () => {
+    const amt = parseFloat(purchaseForm.amountSpent) || 0
+    const price = parseFloat(purchaseForm.priceAt) || 0
+    if (!amt || !price) return null
+    const newQty = amt / price
+    return { newQty, label: purchaseForm.asset === "bitcoin" ? "BTC" : purchaseForm.asset === "solana" ? "SOL" : "ETH" }
+  }
 
   const fmt = (n: number, dec = 2) => n.toLocaleString(undefined, { minimumFractionDigits: dec, maximumFractionDigits: dec })
   const fmtUsd = (n: number) => "$" + fmt(n)
@@ -88,6 +168,110 @@ export default function FinancePage() {
           <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />Refresh
         </button>
       </div>
+
+      {/* Toast */}
+      {toast && (
+        <div className="fixed top-4 right-4 z-50 bg-[#16A34A] text-white px-4 py-2.5 rounded-lg text-sm font-medium shadow-lg">
+          <Check className="w-4 h-4 inline mr-2" />{toast}
+        </div>
+      )}
+
+      {/* Action Buttons */}
+      <div className="flex gap-2">
+        <button onClick={() => { setShowLogPurchase(!showLogPurchase); setShowEdit(false) }}
+          className="flex items-center gap-2 px-4 py-2 bg-[#16A34A] text-white rounded-lg text-sm font-medium hover:bg-[#16A34A]/80">
+          <Plus className="w-4 h-4" />Log Purchase
+        </button>
+        <button onClick={openEdit}
+          className="flex items-center gap-2 px-3 py-2 bg-[#2D2D2D] text-[#A0A0A0] rounded-lg text-sm hover:text-[#F5F5F5]">
+          <Pencil className="w-3.5 h-3.5" />Edit Positions
+        </button>
+      </div>
+
+      {/* Log Purchase Form */}
+      {showLogPurchase && (
+        <div className="bg-[#1A1A1A] rounded-xl border border-[#16A34A]/30 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-[#F5F5F5] flex items-center gap-2"><Plus className="w-4 h-4 text-[#16A34A]" />Log New Purchase</h3>
+            <button onClick={() => setShowLogPurchase(false)} className="text-[#555] hover:text-[#F5F5F5]"><X className="w-4 h-4" /></button>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="text-[10px] text-[#555] uppercase block mb-1">Asset</label>
+              <select value={purchaseForm.asset} onChange={e => setPurchaseForm({ ...purchaseForm, asset: e.target.value })}
+                className="w-full px-3 py-2 bg-[#0D0D0D] border border-[#2D2D2D] rounded-lg text-sm text-[#F5F5F5]">
+                <option value="bitcoin">Bitcoin (BTC)</option>
+                <option value="solana">Solana (SOL)</option>
+                <option value="ethereum">Ethereum (ETH)</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] text-[#555] uppercase block mb-1">Amount Spent ($)</label>
+              <input type="number" value={purchaseForm.amountSpent} onChange={e => setPurchaseForm({ ...purchaseForm, amountSpent: e.target.value })}
+                placeholder="1000" className="w-full px-3 py-2 bg-[#0D0D0D] border border-[#2D2D2D] rounded-lg text-sm text-[#F5F5F5] placeholder:text-[#333]" />
+            </div>
+            <div>
+              <label className="text-[10px] text-[#555] uppercase block mb-1">Price Bought At ($)</label>
+              <input type="number" value={purchaseForm.priceAt} onChange={e => setPurchaseForm({ ...purchaseForm, priceAt: e.target.value })}
+                placeholder="49000" className="w-full px-3 py-2 bg-[#0D0D0D] border border-[#2D2D2D] rounded-lg text-sm text-[#F5F5F5] placeholder:text-[#333]" />
+            </div>
+          </div>
+          {(() => {
+            const preview = purchasePreview()
+            if (!preview) return null
+            return (
+              <div className="bg-[#16A34A]/10 rounded-lg px-3 py-2 text-xs text-[#16A34A]">
+                This will add <span className="font-bold">+{preview.newQty.toFixed(6)} {preview.label}</span> to your position and recalculate your average cost.
+              </div>
+            )
+          })()}
+          <div className="flex gap-2 justify-end">
+            <button onClick={() => setShowLogPurchase(false)} className="px-3 py-1.5 text-sm text-[#555] hover:text-[#F5F5F5]">Cancel</button>
+            <button onClick={logPurchase} disabled={saving || !purchaseForm.amountSpent || !purchaseForm.priceAt}
+              className="px-4 py-1.5 bg-[#16A34A] text-white rounded-lg text-sm font-medium hover:bg-[#16A34A]/80 disabled:opacity-40 flex items-center gap-2">
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}Log Purchase
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Positions Form */}
+      {showEdit && (
+        <div className="bg-[#1A1A1A] rounded-xl border border-[#2563EB]/30 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-[#F5F5F5] flex items-center gap-2"><Pencil className="w-4 h-4 text-[#2563EB]" />Edit Positions</h3>
+            <button onClick={() => setShowEdit(false)} className="text-[#555] hover:text-[#F5F5F5]"><X className="w-4 h-4" /></button>
+          </div>
+          <div className="space-y-3">
+            {[
+              { label: "Bitcoin (BTC)", qtyKey: "btcQty" as const, avgKey: "btcAvg" as const },
+              { label: "Solana (SOL)", qtyKey: "solQty" as const, avgKey: "solAvg" as const },
+              { label: "Ethereum (ETH)", qtyKey: "ethQty" as const, avgKey: "ethAvg" as const },
+            ].map(({ label, qtyKey, avgKey }) => (
+              <div key={label} className="grid grid-cols-3 gap-3 items-end">
+                <span className="text-xs text-[#F5F5F5] font-medium pb-2">{label}</span>
+                <div>
+                  <label className="text-[10px] text-[#555] uppercase block mb-1">Quantity</label>
+                  <input type="number" step="any" value={editForm[qtyKey]} onChange={e => setEditForm({ ...editForm, [qtyKey]: e.target.value })}
+                    className="w-full px-3 py-2 bg-[#0D0D0D] border border-[#2D2D2D] rounded-lg text-sm text-[#F5F5F5]" />
+                </div>
+                <div>
+                  <label className="text-[10px] text-[#555] uppercase block mb-1">Avg Cost ($)</label>
+                  <input type="number" step="any" value={editForm[avgKey]} onChange={e => setEditForm({ ...editForm, [avgKey]: e.target.value })}
+                    className="w-full px-3 py-2 bg-[#0D0D0D] border border-[#2D2D2D] rounded-lg text-sm text-[#F5F5F5]" />
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-2 justify-end">
+            <button onClick={() => setShowEdit(false)} className="px-3 py-1.5 text-sm text-[#555] hover:text-[#F5F5F5]">Cancel</button>
+            <button onClick={savePositions} disabled={saving}
+              className="px-4 py-1.5 bg-[#2563EB] text-white rounded-lg text-sm font-medium hover:bg-[#2563EB]/80 disabled:opacity-40 flex items-center gap-2">
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}Save
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ═══ PORTFOLIO OVERVIEW ═══ */}
       <div className="bg-[#1A1A1A] rounded-xl border border-[#2D2D2D] p-6">
